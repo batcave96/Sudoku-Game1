@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Simple Sudoku</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      margin: 24px;
+      background: #f7f7fb;
+      color: #222;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 28px;
+    }
+
+    #board {
+      border-collapse: collapse;
+      background: #fff;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
+    }
+
+    #board td {
+      width: 44px;
+      height: 44px;
+      border: 1px solid #777;
+      text-align: center;
+      vertical-align: middle;
+      font-size: 22px;
+      cursor: pointer;
+      user-select: none;
+      transition: background-color 0.12s ease;
+    }
+
+    /* Make the 3x3 boxes more visible with thicker lines. */
+    #board tr:nth-child(3n) td {
+      border-bottom: 3px solid #000;
+    }
+
+    #board td:nth-child(3n) {
+      border-right: 3px solid #000;
+    }
+
+    #board tr:first-child td {
+      border-top: 3px solid #000;
+    }
+
+    #board td:first-child {
+      border-left: 3px solid #000;
+    }
+
+    /* Given cells are the starting puzzle numbers and cannot be changed. */
+    .given {
+      font-weight: bold;
+      color: #1f2f7a;
+      background: #eef2ff;
+      cursor: default;
+    }
+
+    /* Currently selected cell. */
+    .selected {
+      background: #ffe58a !important;
+    }
+
+    /* Highlight row / column / box related to selected cell. */
+    .highlight {
+      background: #f6f0b8;
+    }
+
+    /* Mistakes shown after pressing Check Solution. */
+    .mistake {
+      color: #b10000;
+      background: #ffd6d6 !important;
+    }
+
+    .controls {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    button {
+      font-size: 15px;
+      padding: 10px 16px;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      background: #2f67ff;
+      color: #fff;
+    }
+
+    button:hover {
+      background: #214fcb;
+    }
+
+    .hint {
+      margin: 0;
+      color: #555;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <h1>Sudoku</h1>
+  <p class="hint">Click a cell, then type 1–9. Use Backspace/Delete/0 to clear.</p>
+
+  <table id="board" aria-label="Sudoku board"></table>
+
+  <div class="controls">
+    <button id="checkButton" type="button">Check Solution</button>
+    <button id="resetButton" type="button">Reset</button>
+  </div>
+
+  <script>
+    // A beginner-friendly puzzle and its known solution.
+    // 0 means the cell starts empty.
+    const puzzle = [
+      [5, 3, 0, 0, 7, 0, 0, 0, 0],
+      [6, 0, 0, 1, 9, 5, 0, 0, 0],
+      [0, 9, 8, 0, 0, 0, 0, 6, 0],
+      [8, 0, 0, 0, 6, 0, 0, 0, 3],
+      [4, 0, 0, 8, 0, 3, 0, 0, 1],
+      [7, 0, 0, 0, 2, 0, 0, 0, 6],
+      [0, 6, 0, 0, 0, 0, 2, 8, 0],
+      [0, 0, 0, 4, 1, 9, 0, 0, 5],
+      [0, 0, 0, 0, 8, 0, 0, 7, 9]
+    ];
+
+    const solution = [
+      [5, 3, 4, 6, 7, 8, 9, 1, 2],
+      [6, 7, 2, 1, 9, 5, 3, 4, 8],
+      [1, 9, 8, 3, 4, 2, 5, 6, 7],
+      [8, 5, 9, 7, 6, 1, 4, 2, 3],
+      [4, 2, 6, 8, 5, 3, 7, 9, 1],
+      [7, 1, 3, 9, 2, 4, 8, 5, 6],
+      [9, 6, 1, 5, 3, 7, 2, 8, 4],
+      [2, 8, 7, 4, 1, 9, 6, 3, 5],
+      [3, 4, 5, 2, 8, 6, 1, 7, 9]
+    ];
+
+    // Build a modifiable board state from the starting puzzle.
+    const boardState = puzzle.map(row => [...row]);
+
+    // Keep track of which cell is selected (row + column indexes).
+    let selectedRow = null;
+    let selectedCol = null;
+
+    const boardElement = document.getElementById('board');
+    const checkButton = document.getElementById('checkButton');
+    const resetButton = document.getElementById('resetButton');
+
+    // Create all 81 cells once.
+    function createBoard() {
+      boardElement.innerHTML = '';
+
+      for (let row = 0; row < 9; row++) {
+        const tr = document.createElement('tr');
+
+        for (let col = 0; col < 9; col++) {
+          const td = document.createElement('td');
+          td.dataset.row = row;
+          td.dataset.col = col;
+
+          if (puzzle[row][col] !== 0) {
+            td.classList.add('given');
+          }
+
+          td.addEventListener('click', () => selectCell(row, col));
+          tr.appendChild(td);
+        }
+
+        boardElement.appendChild(tr);
+      }
+
+      renderBoard();
+    }
+
+    // Update each cell's text and classes based on current state.
+    function renderBoard() {
+      for (let row = 0; row < 9; row++) {
+        for (let col = 0; col < 9; col++) {
+          const cell = getCell(row, col);
+          const value = boardState[row][col];
+
+          cell.textContent = value === 0 ? '' : value;
+          cell.classList.remove('selected', 'highlight', 'mistake');
+        }
+      }
+
+      applyHighlights();
+    }
+
+    // Helper: get a specific table cell by row/col.
+    function getCell(row, col) {
+      return boardElement.rows[row].cells[col];
+    }
+
+    // Select a cell when clicked.
+    function selectCell(row, col) {
+      selectedRow = row;
+      selectedCol = col;
+      renderBoard();
+    }
+
+    // Highlight row, column, and 3x3 box for selected cell.
+    function applyHighlights() {
+      if (selectedRow === null || selectedCol === null) return;
+
+      for (let i = 0; i < 9; i++) {
+        getCell(selectedRow, i).classList.add('highlight');
+        getCell(i, selectedCol).classList.add('highlight');
+      }
+
+      const boxStartRow = Math.floor(selectedRow / 3) * 3;
+      const boxStartCol = Math.floor(selectedCol / 3) * 3;
+
+      for (let row = boxStartRow; row < boxStartRow + 3; row++) {
+        for (let col = boxStartCol; col < boxStartCol + 3; col++) {
+          getCell(row, col).classList.add('highlight');
+        }
+      }
+
+      getCell(selectedRow, selectedCol).classList.add('selected');
+    }
+
+    // Handle keyboard input for the selected cell.
+    function handleKeyInput(event) {
+      if (selectedRow === null || selectedCol === null) return;
+
+      // Prevent changing the original puzzle numbers.
+      if (puzzle[selectedRow][selectedCol] !== 0) return;
+
+      const key = event.key;
+
+      // Enter numbers 1-9.
+      if (/^[1-9]$/.test(key)) {
+        boardState[selectedRow][selectedCol] = Number(key);
+        renderBoard();
+        return;
+      }
+
+      // Clear with Backspace/Delete/0.
+      if (key === 'Backspace' || key === 'Delete' || key === '0') {
+        boardState[selectedRow][selectedCol] = 0;
+        renderBoard();
+      }
+    }
+
+    // Compare current board with the true solution and mark wrong cells.
+    function checkSolution() {
+      let mistakes = 0;
+
+      // Re-render first so old mistake highlights are removed.
+      renderBoard();
+
+      for (let row = 0; row < 9; row++) {
+        for (let col = 0; col < 9; col++) {
+          const current = boardState[row][col];
+
+          // Only check filled user cells.
+          if (current !== 0 && current !== solution[row][col]) {
+            getCell(row, col).classList.add('mistake');
+            mistakes++;
+          }
+        }
+      }
+
+      if (mistakes === 0) {
+        alert('Nice work! No mistakes found in filled cells.');
+      } else {
+        alert(`You currently have ${mistakes} mistake(s).`);
+      }
+    }
+
+    // Reset only user-entered cells, leave given puzzle numbers in place.
+    function resetBoard() {
+      for (let row = 0; row < 9; row++) {
+        for (let col = 0; col < 9; col++) {
+          if (puzzle[row][col] === 0) {
+            boardState[row][col] = 0;
+          }
+        }
+      }
+
+      renderBoard();
+    }
+
+    document.addEventListener('keydown', handleKeyInput);
+    checkButton.addEventListener('click', checkSolution);
+    resetButton.addEventListener('click', resetBoard);
+
+    createBoard();
+  </script>
+</body>
+</html>
